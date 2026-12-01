@@ -14,6 +14,7 @@ const I: Record<string, string> = {
   team: "<circle cx='9' cy='8' r='3.4'/><path d='M2.8 19a6.2 6.2 0 0 1 12.4 0M16 5a3.4 3.4 0 0 1 0 6.3M18.5 14.2A6.2 6.2 0 0 1 21.5 19'/>",
   usage: "<path d='M4 20V10M10 20V4M16 20v-7M22 20H2'/>",
   settings: "<circle cx='12' cy='12' r='3'/><path d='M12 2.5v2.4M12 19.1v2.4M4.6 6.6l1.7 1.7M17.7 15.7l1.7 1.7M2.5 12h2.4M19.1 12h2.4M4.6 17.4l1.7-1.7M17.7 8.3l1.7-1.7'/>",
+  admin: "<path d='M12 2 4 5v6c0 5 3.4 9.6 8 11 4.6-1.4 8-6 8-11V5l-8-3z'/><path d='m9.5 12 1.8 1.8 3.5-3.6'/>",
 };
 const main = [
   ["monitors", "/app", "Monitors"],
@@ -47,6 +48,8 @@ const crumb = [...main, ...workspace].find(([k]) => k === active)?.[2] ?? title;
       {workspace.map(([k, href, label]) => (
         <a data-nav={k} class={`nav ${active === k ? "on" : ""}`} href={href} hidden={k === "usage" && active !== "usage"} data-metered={k === "usage" ? "" : undefined}><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" set:html={I[k]} /><span data-t>{label}</span></a>
       ))}
+      <div class="nav-l" data-t data-admin hidden={active !== "admin"}>Admin</div>
+      <a data-nav="admin" data-admin hidden={active !== "admin"} class={`nav ${active === "admin" ? "on" : ""}`} href="/app/admin"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" set:html={I.admin} /><span data-t>Admin</span></a>
       </div>
       <div class="sp"></div>
       <div class="me-wrap" id="me-wrap">

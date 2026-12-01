@@ -325,11 +325,11 @@ DELETE /api/push/devices/:token    204</code></pre>
 
     <div class="ep"><span class="m get">GET</span><code>/api/public/status/&lt;slug&gt;</code></div>
     <p><span lang="en">Current status, 90 buckets of uptime history per component (daily, or hourly while history is under four days) and open incidents.</span><span lang="zh-CN">当前状态、每个组件 90 个时间桶的可用率历史（按天，历史不足四天时按小时）以及未结束的事件。</span></p>
-    <p><span lang="en"><code>uptime7d</code> and <code>uptime30d</code> cover the last 7 and 30 daily buckets; they are null while the history is hourly.</span><span lang="zh-CN"><code>uptime7d</code> 和 <code>uptime30d</code> 统计最近 7 天和 30 天的按天数据；历史仍按小时统计时为 null。</span></p>
+    <p><span lang="en"><code>uptime7d</code> and <code>uptime30d</code> cover the last 7 and 30 daily buckets; they are null while the history is hourly. <code>uptimeToday</code>, <code>todaySlotSec</code> and <code>todaySlots</code> cover today’s UTC 24-hour window grouped by each monitor’s check interval.</span><span lang="zh-CN"><code>uptime7d</code> 和 <code>uptime30d</code> 统计最近 7 天和 30 天的按天数据；历史仍按小时统计时为 null。<code>uptimeToday</code>、<code>todaySlotSec</code> 和 <code>todaySlots</code> 按各监控项的检测间隔汇总今日（UTC）24 小时的数据。</span></p>
     <pre><code is:raw>{ page: { slug, title, theme, showLatency, customCss },
   overall: "operational" | "degraded" | "outage" | "unknown",
   bucket: "day" | "hour",
-  components: [{ id, name, group, status, uptime7d, uptime30d, uptime90d, days: [{ day, uptime }] }],
+  components: [{ id, name, group, status, uptimeToday, todaySlotSec, todaySlots: [{ slot, uptime }], uptime7d, uptime30d, uptime90d, days: [{ day, uptime }] }],
   incidents: [{ id, number, title, status, severity, startedAt, resolvedAt,
                 updates: [{ id, body, status, createdAt }] }] }</code></pre>
     <p><span lang="en">Only public updates are listed; internal updates never appear here, in the history, in the RSS feed or in subscriber emails. <code>rootCause</code> and <code>postmortem</code> are added to an incident only when it is resolved, they are set, and a person has published them (<code>publishPostmortem</code>); resolving alone never does.</span><span lang="zh-CN">这里只列出公开更新；内部更新不会出现在此处、事件历史、RSS 订阅源或订阅者邮件中。仅当事件已解决、已填写、并且有人已发布（<code>publishPostmortem</code>）时，才会附带 <code>rootCause</code> 和 <code>postmortem</code>；仅仅解决事件不会公开它们。</span></p>

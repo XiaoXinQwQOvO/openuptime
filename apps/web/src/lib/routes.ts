@@ -1,7 +1,7 @@
 import { stripLocale } from "./locale-path";
 
 /** The back-office route table, shared by the static shell (404 status for deep links) and the client router. */
-export type NavKey = "monitors" | "incidents" | "status-pages" | "alerting" | "maintenance" | "team" | "account" | "api-keys" | "settings" | "usage";
+export type NavKey = "monitors" | "incidents" | "status-pages" | "alerting" | "maintenance" | "team" | "account" | "api-keys" | "settings" | "usage" | "admin";
 export type Route = {
   re: RegExp;
   name: string;
@@ -15,7 +15,7 @@ export type Route = {
 
 export const NAV_LABEL: Record<NavKey, string> = {
   monitors: "Monitors", incidents: "Incidents", "status-pages": "Status pages", alerting: "Alerting",
-  maintenance: "Maintenance", team: "Team", account: "Account", "api-keys": "API keys", settings: "Settings", usage: "Plan & usage",
+  maintenance: "Maintenance", team: "Team", account: "Account", "api-keys": "API keys", settings: "Settings", usage: "Plan & usage", admin: "Admin",
 };
 
 export const ROUTES: Route[] = [
@@ -32,6 +32,7 @@ export const ROUTES: Route[] = [
   { re: /^\/app\/api-keys$/, name: "ApiKeys", key: "api-keys", title: "API keys", data: () => ["/projects"] },
   { re: /^\/app\/usage$/, name: "Usage", key: "usage", title: "Plan & usage", data: () => ["/usage", "/monitors"] },
   { re: /^\/app\/settings$/, name: "Settings", key: "settings", title: "Settings", data: () => [] },
+  { re: /^\/app\/admin$/, name: "Admin", key: "admin", title: "Admin", data: () => [] },
 ];
 
 export function resolveRoute(pathname: string): { route: Route; params: string[] } | null {

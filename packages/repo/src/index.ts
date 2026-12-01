@@ -429,6 +429,8 @@ export interface MonthlyComponent {
   incidents: number;
 }
 export interface StatusBoard {
+  /** ISO timestamp when the board was computed */
+  asOf?: string;
   /** granularity of each component's `days` */
   bucket: "hour" | "day";
   components: {
@@ -440,6 +442,12 @@ export interface StatusBoard {
     /** uptime over the last 7 and 30 days, from the daily buckets; null while the history is hourly or empty */
     uptime7d: number | null;
     uptime30d: number | null;
+    /** uptime over today (00:00Z to now) from raw check results; null when no checks today or for domain monitors */
+    uptimeToday: number | null;
+    /** slot duration in seconds for today's 24h bar (clamped monitor intervalSec) */
+    todaySlotSec: number;
+    /** non-empty slots for today (00:00Z..24:00Z), indexed by `slot` (0-based) */
+    todaySlots: { slot: number; uptime: number }[];
     days: { day: string; uptime: number }[];
   }[];
   /** unresolved incidents of the page, newest first; `updates` holds the public ones only */
@@ -471,6 +479,34 @@ export interface AccountExport {
   user: { id: string; name: string; email: string; emailVerified: boolean; locale: string | null; twoFactorEnabled: boolean | null; createdAt: Date } | null;
   sessions: unknown[];
   workspaces: unknown[];
+}
+export interface AdminUser {
+  id: string;
+  name: string;
+  email: string;
+  emailVerified: boolean;
+  twoFactorEnabled: boolean;
+  locale: string | null;
+  createdAt: Date;
+  workspaces: number;
+}
+export interface SystemSettings {
+  smtpHost: string | null;
+  smtpPort: number | null;
+  smtpSecure: boolean;
+  smtpUser: string | null;
+  smtpPass: string | null;
+  emailFrom: string | null;
+}
+export interface AdminWorkspace {
+  id: string;
+  name: string;
+  slug: string;
+  alertLogRetentionDays: number;
+  checkRetentionDays: number;
+  monthlyReport: boolean;
+  members: number;
+  monitors: number;
 }
 export interface PushDevice {
   id: string;
@@ -777,6 +813,14 @@ export interface Repo {
   /** Marks the token confirmed; returns the page slug it belongs to (null for unknown tokens). */
   confirmSubscriber(token: string): Promise<string | null>;
   removeSubscriber(token: string): Promise<string | null>;
+
+  // ── admin ────────────────────────────────────────────────────────────────────
+  listAllUsers(): Promise<AdminUser[]>;
+  adminUpdateUser(userId: string, patch: { name?: string; emailVerified?: boolean }): Promise<AdminUser | null>;
+  adminDeleteUser(userId: string): Promise<boolean>;
+  getSystemSettings(): Promise<SystemSettings>;
+  saveSystemSettings(patch: Partial<SystemSettings>): Promise<SystemSettings>;
+  adminListWorkspaces(): Promise<AdminWorkspace[]>;
 }
 
 /** An open database: the repo plus the pieces that are tied to a specific backend. */

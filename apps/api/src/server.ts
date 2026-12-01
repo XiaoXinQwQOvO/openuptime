@@ -7,7 +7,7 @@ import type { Database, OpenDatabase } from "@openuptime/repo";
 import nodemailer from "nodemailer";
 import sirv from "sirv";
 import { createApp } from "./app";
-import { configureEmail, setMailTransport } from "./email";
+import { applySmtpSettings, configureEmail, setMailTransport, setSmtpApplier, type SmtpSettings } from "./email";
 import { configureApns } from "./apns";
 import { configureNetGuard } from "./netguard";
 import { configureProbes } from "./probes";
@@ -36,6 +36,30 @@ env.BETTER_AUTH_URL ||= env.WEB_ORIGIN || `http://localhost:${port}`;
 env.WEB_ORIGIN ||= env.BETTER_AUTH_URL;
 // SSR pages of the web build call the API over loopback
 process.env.API_ORIGIN ||= `http://127.0.0.1:${port}`;
+
+async function applySmtp(s: SmtpSettings): Promise<{ verified?: boolean; error?: string }> {
+  if (!s.host || !s.from) {
+    setMailTransport(undefined);
+    return {};
+  }
+  const smtp = nodemailer.createTransport({
+    host: s.host,
+    port: s.port ?? (s.secure ? 465 : 587),
+    secure: s.secure,
+    ...(s.user ? { auth: { user: s.user, pass: s.pass ?? "" } } : {}),
+  });
+  setMailTransport((m) => smtp.sendMail({ from: { name: m.fromName, address: m.from }, to: m.to, subject: m.subject, html: m.html, text: m.text, headers: m.headers }));
+  try {
+    await smtp.verify();
+    console.log("smtp: connection verified");
+    return { verified: true };
+  } catch (e) {
+    const error = (e as Error).message;
+    console.warn(`smtp: cannot connect (${error}); emails will fail until this is fixed`);
+    return { verified: false, error };
+  }
+}
+setSmtpApplier(applySmtp);
 
 // SMTP (any provider; RESEND_API_KEY is a shortcut for Resend): either one SMTP_URL (smtps://user:pass@host:465, smtp://host:587?...) or discrete SMTP_HOST/PORT/USER/PASS/SECURE
 const smtpConfig = env.SMTP_URL
@@ -68,6 +92,19 @@ configureProbes(env);
 configureApns(env);
 
 const database: Database = openDatabase(databaseUrl, { max: Number(env.DB_POOL_MAX) || 10 });
+// Load DB-saved SMTP settings if configured (overrides env SMTP when present)
+database.repo.getSystemSettings().then((sys) => {
+  if (sys.smtpHost && sys.emailFrom) {
+    return applySmtpSettings({
+      host: sys.smtpHost,
+      port: sys.smtpPort,
+      secure: sys.smtpSecure,
+      user: sys.smtpUser,
+      pass: sys.smtpPass,
+      from: sys.emailFrom,
+    });
+  }
+}).catch((e) => console.warn("failed to load system SMTP settings:", (e as Error).message));
 /** The app opens and closes a database per request (Workers); here every request shares the one pool. */
 const shared: OpenDatabase = () => ({ ...database, close: async () => {} });
 /** The edition: self-hosted is the open-source one, unmetered. */

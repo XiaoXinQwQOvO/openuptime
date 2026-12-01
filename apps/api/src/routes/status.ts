@@ -444,6 +444,7 @@ export const publicStatus = new Hono<AppEnv>()
         if (!page) return undefined;
         const board = await repo.statusBoard(page);
         return {
+          asOf: board.asOf,
           page: { slug: page.slug, title: page.title, theme: page.theme, showLatency: page.showLatency, externalUrl: page.externalUrl, hideBranding: await brandingHidden(c, page), uptimeOkPct: page.uptimeOkPct, uptimeWarnPct: page.uptimeWarnPct, customCss: page.customCss },
           overall: overallOf(board.components.map((x) => x.status)),
           bucket: board.bucket,

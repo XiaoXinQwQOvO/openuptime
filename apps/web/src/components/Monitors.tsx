@@ -87,7 +87,7 @@ function IntervalTag({ monitor, onChanged }: { monitor: Monitor; onChanged: (sec
   );
 }
 
-type BulkAction = "pause" | "resume" | "delete" | "add_channels" | "remove_channels";
+type BulkAction = "check" | "pause" | "resume" | "delete" | "add_channels" | "remove_channels";
 
 /** The bar above the list while monitors are ticked: one action for all of them, with a report of the ones it missed. */
 function BulkBar({ ids, onDone, onClear }: { ids: string[]; onDone: () => void; onClear: () => void }) {
@@ -113,6 +113,7 @@ function BulkBar({ ids, onDone, onClear }: { ids: string[]; onDone: () => void; 
   return (
     <div className="bulk" role="toolbar" aria-label={t("Selected monitors")}>
       <b>{t("{n} selected").replace("{n}", String(ids.length))}</b>
+      <button className="btn sm" disabled={busy} onClick={() => run("check")}>{t("Check now")}</button>
       <button className="btn sm" disabled={busy} onClick={() => run("pause")}>{t("Pause")}</button>
       <button className="btn sm" disabled={busy} onClick={() => run("resume")}>{t("Resume")}</button>
       {channels.length > 0 && <>

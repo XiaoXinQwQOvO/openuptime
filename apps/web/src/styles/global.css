@@ -85,6 +85,8 @@ h1,h2,h3{font-family:var(--serif);font-weight:400;letter-spacing:-.01em}
 .empty{padding:56px 24px;text-align:center;border:1px dashed var(--line-2);border-radius:var(--radius)}
 .bars{display:flex;gap:2px;height:30px;align-items:stretch}
 .bars i{flex:1;border-radius:2px;background:var(--accent)}.bars i.w{background:var(--warn)}.bars i.d{background:var(--down)}.bars i.n{background:var(--line-2)}
+.bars.tight{gap:0;border-radius:3px;overflow:hidden}
+.bars.tight i{border-radius:0}
 @media (max-width:1024px){
   .app{grid-template-columns:1fr;grid-template-rows:auto 1fr}
   .side select{font-size:16px!important}
@@ -434,7 +436,7 @@ button.route.tog{width:100%;text-align:left;background:none;border:0;border-top:
 .pub-kpis b{display:block;font:500 24px var(--mono)}.pub-kpis span{font-size:13px;color:var(--muted)}
 .pub-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:24px;align-items:start;padding-bottom:40px}
 .pub-col{min-width:0}
-.pub-st{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 12px}
+.pub-st{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin:0 0 12px}
 .pub-st.gap{margin-top:32px}.pub-st h2{font-size:22px}
 .pub-legend{display:flex;gap:14px;font-size:12px;color:var(--faint)}
 .pub-legend i{display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--accent);margin-right:6px}
@@ -453,7 +455,7 @@ button.route.tog{width:100%;text-align:left;background:none;border:0;border-top:
 .sd.w{background:var(--warn)}.sd.d{background:var(--down)}
 .sd.unknown{background:var(--muted)}.pub-s.unknown,.pill.unknown{color:var(--muted)}
 .bars i[data-day]{cursor:pointer}.bars i[data-day]:hover,.bars i[data-day]:focus-visible{opacity:.7;outline:none}
-.pub-range{display:flex;gap:4px;font-size:12.5px;margin-left:auto;margin-right:14px}
+.pub-range{display:flex;flex-wrap:wrap;gap:4px;font-size:12.5px;margin-left:auto;margin-right:14px}
 .pub-range a{padding:3px 9px;border-radius:999px;color:var(--faint);text-decoration:none}
 .pub-range a[aria-current]{background:var(--line-2);color:var(--ink)}
 .pub-day{margin:0 24px 14px;padding:16px 18px}.pub-day .pub-inc-h{margin-bottom:8px}

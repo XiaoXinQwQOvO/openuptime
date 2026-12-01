@@ -109,7 +109,7 @@ const body = z.object({
 
 const bulkBody = z.object({
   ids: z.array(z.string().uuid()).min(1).max(200).transform((ids) => [...new Set(ids)]).describe("Monitor UUIDs in the active project, up to 200."),
-  action: z.enum(["pause", "resume", "delete", "add_channels", "remove_channels"]).describe("pause and resume act like pause_monitor/resume_monitor; delete needs an owner or admin; add_channels and remove_channels change which alert channels each monitor uses."),
+  action: z.enum(["check", "pause", "resume", "delete", "add_channels", "remove_channels"]).describe("check runs an immediate check; pause and resume act like pause_monitor/resume_monitor; delete needs an owner or admin; add_channels and remove_channels change which alert channels each monitor uses."),
   channelIds: z.array(z.string().uuid()).max(50).default([]).describe("Alert-channel UUIDs for add_channels and remove_channels."),
 });
 
@@ -446,6 +446,27 @@ export const monitors = new Hono<AppEnv>()
       const resuming = targets.filter((m) => m.paused).length;
       const refused = await overPlan(c, { add: resuming });
       if (refused) return refused;
+    }
+    if (action === "check") {
+      const CONCURRENCY = 4;
+      const queue = [...targets];
+      const worker = async () => {
+        while (queue.length) {
+          const m = queue.shift()!;
+          if (m.type === "heartbeat") { failed.push({ id: m.id, error: "Heartbeat monitors have no check to run" }); continue; }
+          if (m.type === "mcp" && !manager) { failed.push({ id: m.id, error: "Only workspace owners and admins can run MCP checks" }); continue; }
+          const cost = creditCost(m);
+          if ((await c.get("entitlements").spendCredits(m.organizationId, cost)) < cost) { failed.push({ id: m.id, error: "No credits left this period" }); continue; }
+          try {
+            await checkOne(repo, m, c.get("entitlements"));
+            done.push(m.id);
+          } catch (e) {
+            failed.push({ id: m.id, error: e instanceof Error ? e.message : String(e) });
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(CONCURRENCY, targets.length) }, () => worker()));
+      return c.json({ action, done, failed });
     }
     for (const m of targets) {
       if (action === "delete") { await repo.deleteMonitor(orgId, m.id, c.get("projectScope")); done.push(m.id); continue; }

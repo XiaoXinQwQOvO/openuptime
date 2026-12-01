@@ -17,6 +17,7 @@ api.me().then((me) => {
   const name = me.user?.name || me.user?.email || "";
   document.querySelectorAll<HTMLElement>("[data-me=name]").forEach((el) => (el.textContent = name));
   document.querySelectorAll<HTMLElement>("[data-me=email]").forEach((el) => (el.textContent = me.user?.email ?? ""));
+  if (me.isAdmin) document.querySelectorAll<HTMLElement>("[data-admin]").forEach((el) => (el.hidden = false));
   // first visit: remember the language in use so emails to this user match it (plain fetch: api.* mutations drop the prefetched reads)
   if (me.user && !me.user.locale) {
     fetch("/api/me/locale", { method: "PATCH", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify({ locale: lang }) }).catch(() => {});

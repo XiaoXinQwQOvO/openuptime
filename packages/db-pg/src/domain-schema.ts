@@ -357,6 +357,18 @@ export const workspaceSetting = mysqlTable("workspace_setting", {
   lastReportMonth: varchar("last_report_month", { length: 16 }),
 });
 
+/** Global instance settings (singleton row id = "default"), managed by the admin. */
+export const systemSetting = mysqlTable("system_setting", {
+  id: varchar("id", { length: 32 }).primaryKey(),
+  smtpHost: varchar("smtp_host", { length: 255 }),
+  smtpPort: int("smtp_port"),
+  smtpSecure: boolean("smtp_secure").notNull().default(false),
+  smtpUser: varchar("smtp_user", { length: 255 }),
+  smtpPass: varchar("smtp_pass", { length: 512 }),
+  emailFrom: varchar("email_from", { length: 255 }),
+  updatedAt: tsNow("updated_at").$onUpdate(() => /* @__PURE__ */ new Date()),
+});
+
 /** While a window is active, monitors it covers keep being checked but open no incidents and send no alerts. */
 export const maintenanceWindow = mysqlTable(
   "maintenance_window",

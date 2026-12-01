@@ -1901,7 +1901,13 @@ export function createRepo(db: DbExecutor): Repo {
           .where(and(mine, gte(schema.checkRollup.bucket, since)))
           .groupBy(schema.checkRollup.monitorId, sql`date_format(${schema.checkRollup.bucket}, ${sql.raw(unit === "hour" ? `'%Y-%m-%dT%H'` : `'%Y-%m-%d'`)})`)
           .orderBy(sql`date_format(${schema.checkRollup.bucket}, ${sql.raw(unit === "hour" ? `'%Y-%m-%dT%H'` : `'%Y-%m-%d'`)})`);
-      const [comps, firstRows, hourlyDays, dailyDays, open] = await Promise.all([
+      const now = new Date();
+      const nowSec = Math.floor(now.getTime() / 1000);
+      const slotSecExpr = sql`greatest(60, least(86400, ${schema.monitor.intervalSec}))`;
+      const windowStartExpr = sql`((floor(${nowSec} / ${slotSecExpr}) + 1) * ${slotSecExpr} - 86400)`;
+      const todaySlotExpr = sql<number>`floor((unix_timestamp(${schema.checkResult.checkedAt}) - ${windowStartExpr}) / ${slotSecExpr})`;
+
+      const [comps, firstRows, hourlyDays, dailyDays, todayRows, open] = await Promise.all([
         db
           .select({ c: schema.statusPageComponent, m: schema.monitor })
           .from(schema.statusPageComponent)
@@ -1911,6 +1917,18 @@ export function createRepo(db: DbExecutor): Repo {
         db.select({ at: sql<string | null>`date_format(min(${schema.checkRollup.bucket}), '%Y-%m-%dT%H:%i:%sZ')` }).from(schema.checkRollup).where(mine),
         series("hour", new Date(Date.now() - 90 * 36e5)),
         series("day", new Date(Date.now() - 90 * 864e5)),
+        db
+          .select({
+            monitorId: schema.checkResult.monitorId,
+            slot: todaySlotExpr,
+            total: sql<number>`cast(count(*) as signed)`,
+            ok: sql<number>`cast(sum(case when ${schema.checkResult.ok} then 1 else 0 end) as signed)`,
+          })
+          .from(schema.checkResult)
+          .innerJoin(schema.monitor, eq(schema.monitor.id, schema.checkResult.monitorId))
+          .where(and(inArray(schema.checkResult.monitorId, shown), gte(schema.checkResult.checkedAt, sql`from_unixtime(${windowStartExpr})`), lte(schema.checkResult.checkedAt, now)))
+          .groupBy(schema.checkResult.monitorId, todaySlotExpr)
+          .orderBy(todaySlotExpr),
         db
           .select()
           .from(schema.incident)
@@ -1923,11 +1941,16 @@ export function createRepo(db: DbExecutor): Repo {
       const days = hourly ? hourlyDays : dailyDays;
 
       return {
+        asOf: now.toISOString(),
         bucket: unit,
         components: comps.map(({ c, m }) => {
           const mine = days.filter((d) => d.monitorId === m.id);
           const total = mine.reduce((a, d) => a + Number(d.total), 0);
           const ok = mine.reduce((a, d) => a + Number(d.ok), 0);
+          const todayMine = todayRows.filter((r) => r.monitorId === m.id);
+          const todayTotal = todayMine.reduce((a, r) => a + Number(r.total), 0);
+          const todayOk = todayMine.reduce((a, r) => a + Number(r.ok), 0);
+          const todaySlotSec = Math.max(60, Math.min(86400, m.intervalSec));
           // the last n daily buckets, today included; hourly history is too short for these
           const recent = (n: number) => {
             if (hourly || m.type === "domain") return null;
@@ -1945,6 +1968,9 @@ export function createRepo(db: DbExecutor): Repo {
             uptime90d: m.type === "domain" ? null : total ? Math.round((ok / total) * 10000) / 100 : null,
             uptime7d: recent(7),
             uptime30d: recent(30),
+            uptimeToday: m.type === "domain" ? null : todayTotal ? Math.round((todayOk / todayTotal) * 10000) / 100 : null,
+            todaySlotSec,
+            todaySlots: m.type === "domain" ? [] : todayMine.map((r) => ({ slot: Number(r.slot), uptime: Number(r.total) ? Number(r.ok) / Number(r.total) : 1 })),
             days: m.type === "domain" ? [] : mine.map((d) => ({ day: d.day, uptime: Number(d.total) ? Number(d.ok) / Number(d.total) : 1 })),
           };
         }),
@@ -2141,6 +2167,130 @@ export function createRepo(db: DbExecutor): Repo {
       await db.delete(schema.statusSubscriber).where(eq(schema.statusSubscriber.token, token));
       const [page] = await db.select({ slug: schema.statusPage.slug }).from(schema.statusPage).where(eq(schema.statusPage.id, found.pageId));
       return page?.slug ?? null;
+    },
+    async listAllUsers() {
+      const [users, counts] = await Promise.all([
+        db
+          .select({
+            id: schema.user.id,
+            name: schema.user.name,
+            email: schema.user.email,
+            emailVerified: schema.user.emailVerified,
+            twoFactorEnabled: schema.user.twoFactorEnabled,
+            locale: schema.user.locale,
+            createdAt: schema.user.createdAt,
+          })
+          .from(schema.user)
+          .orderBy(desc(schema.user.createdAt)),
+        db
+          .select({ userId: schema.member.userId, n: sql<number>`cast(count(*) as signed)` })
+          .from(schema.member)
+          .groupBy(schema.member.userId),
+      ]);
+      const by = new Map(counts.map((c) => [c.userId, Number(c.n)]));
+      return users.map((u) => ({
+        ...u,
+        twoFactorEnabled: !!u.twoFactorEnabled,
+        workspaces: by.get(u.id) ?? 0,
+      }));
+    },
+    async adminUpdateUser(userId, patch) {
+      const values: Record<string, unknown> = {};
+      if (patch.name !== undefined) values.name = patch.name;
+      if (patch.emailVerified !== undefined) values.emailVerified = patch.emailVerified;
+      if (Object.keys(values).length) {
+        await db.update(schema.user).set(values).where(eq(schema.user.id, userId));
+      }
+      const [u] = await db
+        .select({
+          id: schema.user.id,
+          name: schema.user.name,
+          email: schema.user.email,
+          emailVerified: schema.user.emailVerified,
+          twoFactorEnabled: schema.user.twoFactorEnabled,
+          locale: schema.user.locale,
+          createdAt: schema.user.createdAt,
+        })
+        .from(schema.user)
+        .where(eq(schema.user.id, userId));
+      if (!u) return null;
+      const [c] = await db
+        .select({ n: sql<number>`cast(count(*) as signed)` })
+        .from(schema.member)
+        .where(eq(schema.member.userId, userId));
+      return { ...u, twoFactorEnabled: !!u.twoFactorEnabled, workspaces: Number(c?.n ?? 0) };
+    },
+    async adminDeleteUser(userId) {
+      const res = await db.delete(schema.user).where(eq(schema.user.id, userId));
+      return affected(res) > 0;
+    },
+    async getSystemSettings() {
+      const [row] = await db.select().from(schema.systemSetting).where(eq(schema.systemSetting.id, "default"));
+      return {
+        smtpHost: row?.smtpHost ?? null,
+        smtpPort: row?.smtpPort ?? null,
+        smtpSecure: row?.smtpSecure ?? false,
+        smtpUser: row?.smtpUser ?? null,
+        smtpPass: row?.smtpPass ?? null,
+        emailFrom: row?.emailFrom ?? null,
+      };
+    },
+    async saveSystemSettings(patch) {
+      const cur = await repo.getSystemSettings();
+      const next = {
+        id: "default",
+        smtpHost: patch.smtpHost !== undefined ? patch.smtpHost : cur.smtpHost,
+        smtpPort: patch.smtpPort !== undefined ? patch.smtpPort : cur.smtpPort,
+        smtpSecure: patch.smtpSecure !== undefined ? patch.smtpSecure : cur.smtpSecure,
+        smtpUser: patch.smtpUser !== undefined ? patch.smtpUser : cur.smtpUser,
+        smtpPass: patch.smtpPass !== undefined ? patch.smtpPass : cur.smtpPass,
+        emailFrom: patch.emailFrom !== undefined ? patch.emailFrom : cur.emailFrom,
+      };
+      await db
+        .insert(schema.systemSetting)
+        .values(next)
+        .onDuplicateKeyUpdate({
+          set: {
+            smtpHost: next.smtpHost,
+            smtpPort: next.smtpPort,
+            smtpSecure: next.smtpSecure,
+            smtpUser: next.smtpUser,
+            smtpPass: next.smtpPass,
+            emailFrom: next.emailFrom,
+          },
+        });
+      return {
+        smtpHost: next.smtpHost,
+        smtpPort: next.smtpPort,
+        smtpSecure: next.smtpSecure,
+        smtpUser: next.smtpUser,
+        smtpPass: next.smtpPass,
+        emailFrom: next.emailFrom,
+      };
+    },
+    async adminListWorkspaces() {
+      const [orgs, settingsRows, memberCounts, monitorCounts] = await Promise.all([
+        db.select({ id: schema.organization.id, name: schema.organization.name, slug: schema.organization.slug }).from(schema.organization).orderBy(asc(schema.organization.name)),
+        db.select().from(schema.workspaceSetting),
+        db.select({ orgId: schema.member.organizationId, n: sql<number>`cast(count(*) as signed)` }).from(schema.member).groupBy(schema.member.organizationId),
+        db.select({ orgId: schema.monitor.organizationId, n: sql<number>`cast(count(*) as signed)` }).from(schema.monitor).groupBy(schema.monitor.organizationId),
+      ]);
+      const stBy = new Map(settingsRows.map((s) => [s.organizationId, s]));
+      const memBy = new Map(memberCounts.map((c) => [c.orgId, Number(c.n)]));
+      const monBy = new Map(monitorCounts.map((c) => [c.orgId, Number(c.n)]));
+      return orgs.map((o) => {
+        const s = stBy.get(o.id);
+        return {
+          id: o.id,
+          name: o.name,
+          slug: o.slug,
+          alertLogRetentionDays: s?.alertLogRetentionDays ?? 30,
+          checkRetentionDays: s?.checkRetentionDays ?? DEFAULT_CHECK_RETENTION_DAYS,
+          monthlyReport: s?.monthlyReport ?? false,
+          members: memBy.get(o.id) ?? 0,
+          monitors: monBy.get(o.id) ?? 0,
+        };
+      });
     },
   };
   return repo;

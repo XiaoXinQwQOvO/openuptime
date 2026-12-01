@@ -16,6 +16,7 @@ import { maintenance } from "./routes/maintenance";
 import { monitors } from "./routes/monitors";
 import { projects } from "./routes/projects";
 import { publicStatus, statusPages } from "./routes/status";
+import { admin, isAdminEmail } from "./routes/admin";
 import { configureEmail, emailEnabled } from "./email";
 import { apnsConfigured, configureApns } from "./apns";
 import { configureNetGuard } from "./netguard";
@@ -199,6 +200,7 @@ export function createApp(openDatabase: OpenDatabase, options: { edition?: Editi
   authed.route("/settings", settings);
   authed.route("/maintenance", maintenance);
   authed.route("/status-pages", statusPages);
+  authed.route("/admin", admin);
   // what this credential may reach: a session sees every workspace of the user, a key or an agent only what it was given
   authed.get("/workspaces", async (c) => {
     const repo = c.get("repo");
@@ -231,7 +233,8 @@ export function createApp(openDatabase: OpenDatabase, options: { edition?: Editi
   authed.get("/me", async (c) => {
     const repo = c.get("repo");
     const [organization, user] = await Promise.all([repo.organization(c.get("orgId")), repo.userProfile(c.get("userId"))]);
-    return c.json({ userId: c.get("userId"), user, organization, projectId: c.get("projectId") });
+    const isAdmin = c.get("workspaceGrant") === null && isAdminEmail(user?.email);
+    return c.json({ userId: c.get("userId"), user, organization, projectId: c.get("projectId"), isAdmin });
   });
   // everything we hold about this user (GDPR export); workspace contents only for workspaces they own or administer
   // interactive sessions only: an API key or agent token (even a project-limited one) never gets the whole account

@@ -214,14 +214,14 @@ export const api = {
   createMonitor: (b: Partial<Monitor> & { name: string }) => req<Monitor>("/monitors", { method: "POST", body: JSON.stringify(b) }),
   updateMonitor: (id: string, b: Partial<Monitor>) => req<Monitor>(`/monitors/${id}`, { method: "PATCH", body: JSON.stringify(b) }),
   deleteMonitor: (id: string) => req<void>(`/monitors/${id}`, { method: "DELETE" }),
-  bulkMonitors: (b: { ids: string[]; action: "pause" | "resume" | "delete" | "add_channels" | "remove_channels"; channelIds?: string[] }) =>
+  bulkMonitors: (b: { ids: string[]; action: "check" | "pause" | "resume" | "delete" | "add_channels" | "remove_channels"; channelIds?: string[] }) =>
     req<{ action: string; done: string[]; failed: { id: string; error: string }[] }>("/monitors/bulk", { method: "POST", body: JSON.stringify(b) }),
   previewMcp: (body: { region?: string; monitorId?: string; target: string; headers: Record<string, string>; timeoutMs: number; mcpConfig: McpConfig }) => req<McpPreview>("/monitors/mcp/preview", { method: "POST", body: JSON.stringify(body) }),
   mcpHistory: (id: string, days: 7 | 30) => req<McpHistory>(`/monitors/${id}/mcp-history?days=${days}&limit=120`),
   acceptMcpBaseline: (id: string, observationId: string, schemaHash: string) => req<{ ok: true }>(`/monitors/${id}/mcp-baseline/accept`, { method: "POST", body: JSON.stringify({ observationId, schemaHash }) }),
   /** Without `region` the monitor's own check runs and is recorded; with it one request is sent from there and only returned. */
   checkNow: (id: string, region?: string) => req<SpotCheck>(`/monitors/${id}/check`, { method: "POST", ...(region ? { body: JSON.stringify({ region }) } : {}) }),
-  me: () => req<{ userId: string; organization: { id: string; name: string }; projectId: string; user: { name: string; email: string; locale: string | null; emailVerified?: boolean; twoFactorEnabled?: boolean | null } | null }>("/me"),
+  me: () => req<{ userId: string; organization: { id: string; name: string }; projectId: string; isAdmin?: boolean; user: { name: string; email: string; locale: string | null; emailVerified?: boolean; twoFactorEnabled?: boolean | null } | null }>("/me"),
   setLocale: (locale: "en" | "zh-CN") => req<{ locale: string }>("/me/locale", { method: "PATCH", body: JSON.stringify({ locale }) }),
   counts: () => req<Record<string, number>>("/counts"),
   usage: () => req<Usage>("/usage"),
@@ -268,6 +268,15 @@ export const api = {
   saveWriteUp: (id: string, b: { rootCause?: string | null; postmortem?: string | null; publishPostmortem?: boolean }) =>
     req<Incident>(`/incidents/${id}`, { method: "PATCH", body: JSON.stringify(b) }),
   ack: (id: string) => req(`/incidents/${id}/ack`, { method: "POST" }),
+  adminUsers: () => req<{ users: AdminUser[] }>("/admin/users"),
+  adminUpdateUser: (id: string, b: { name?: string; emailVerified?: boolean }) => req<AdminUser>(`/admin/users/${id}`, { method: "PATCH", body: JSON.stringify(b) }),
+  adminDeleteUser: (id: string) => req<{ ok: boolean }>(`/admin/users/${id}`, { method: "DELETE" }),
+  adminSettings: () => req<{ smtp: SystemSmtpSettings; emailEnabled: boolean; workspaces: AdminWorkspace[] }>("/admin/settings"),
+  adminSaveSettings: (b: { smtpHost?: string | null; smtpPort?: number | null; smtpSecure?: boolean; smtpUser?: string | null; smtpPass?: string; clearSmtpPass?: boolean; emailFrom?: string | null }) =>
+    req<{ smtp: SystemSmtpSettings; emailEnabled: boolean; verified?: boolean; error?: string; verifyError?: string }>("/admin/settings", { method: "PUT", body: JSON.stringify(b) }),
+  adminUpdateWorkspaceSettings: (id: string, b: Partial<WorkspaceSettings>) =>
+    req<WorkspaceSettings>(`/admin/workspaces/${id}/settings`, { method: "PATCH", body: JSON.stringify(b) }),
+  adminTestSmtp: (to: string) => req<{ ok: boolean }>("/admin/smtp/test", { method: "POST", body: JSON.stringify({ to }) }),
 };
 
 /** A check interval in its shortest form: 30s, 5m, 2h, 1d (45m stays 45m; 90 s stays 90s). */
@@ -284,3 +293,6 @@ export const ago = (iso: string | null) => {
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   return `${Math.floor(s / 86400)}d ago`;
 };
+export type AdminUser = { id: string; name: string; email: string; emailVerified: boolean; twoFactorEnabled: boolean; locale: string | null; createdAt: string; workspaces: number };
+export type SystemSmtpSettings = { smtpHost: string | null; smtpPort: number | null; smtpSecure: boolean; smtpUser: string | null; smtpPassSet: boolean; emailFrom: string | null };
+export type AdminWorkspace = { id: string; name: string; slug: string; alertLogRetentionDays: number; checkRetentionDays: number; monthlyReport: boolean; members: number; monitors: number };

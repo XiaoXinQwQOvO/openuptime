@@ -29,6 +29,32 @@ export interface ChangelogEntry {
 /** Community entries, newest first within a day. Cloud-only entries are added by changelog-cloud.ts. */
 export const COMMUNITY_ENTRIES: ChangelogEntry[] = [
   {
+    id: "bulk-check-monitors", date: "2026-12-02", edition: "community",
+    title: { en: "Bulk check monitors", zh: "批量立即检查监控" },
+    summary: { en: "You can now select multiple monitors in the list and run an immediate check on all of them at once.", zh: "现在可以在监控列表中勾选多个监控项，一键批量执行立即检查。" },
+    points: [
+      { en: "Tick the monitors you want and click Check now in the bulk toolbar; any skipped heartbeat or unpermitted monitors are reported back.", zh: "勾选需要检查的监控后点击批量工具栏中的「立即检查」即可并发执行，被跳过的心跳或无权限监控会单独提示。" },
+    ],
+  },
+  {
+    id: "admin-console-and-smtp", date: "2026-12-02", edition: "community",
+    title: { en: "Admin console and SMTP settings", zh: "控制台管理员分类与 SMTP 邮件设置" },
+    summary: { en: "The instance administrator now has a dedicated Admin section to manage all users, workspace settings and SMTP email delivery.", zh: "实例管理员现在可以在控制台的管理员分类中管理全部用户、工作区设置以及 SMTP 发邮件配置。" },
+    points: [
+      { en: "Administrators can view all accounts, edit display names, toggle email verification and remove users.", zh: "管理员可以查看所有账号、修改显示名称、切换邮箱验证状态以及删除用户。" },
+      { en: "SMTP server credentials and sender addresses can be saved, verified and tested directly from the console without restarting.", zh: "支持在控制台直接保存、校验并测试 SMTP 服务器与发件人配置，保存后立即生效无需重启。" },
+    ],
+  },
+  {
+    id: "status-page-today-view", date: "2026-12-02", edition: "community",
+    title: { en: "24-hour view on status pages", zh: "状态页默认显示最近 24 小时视图" },
+    summary: { en: "Public status pages now open on a rolling 24-hour view by default, ahead of the 7-, 30- and 90-day ranges, with times shown in UTC+8.", zh: "公开状态页现在默认打开从当前往前推 24 小时的视图，并排在最近 7 天、30 天和 90 天之前，时间以 UTC+8 显示。" },
+    points: [
+      { en: "Each component splits the past 24 hours by its own check interval—for example, 96 15-minute bars for a 15-minute monitor.", zh: "每个组件会按自身的检测间隔切分过去 24 小时，例如 15 分钟检测一次的监控会每 15 分钟显示一格（共 96 格）。" },
+      { en: "Visitors can switch between Last 24 hours and Last 7, 30 or 90 days (or Last 90 hours on new pages).", zh: "访客可在最近 24 小时与最近 7 天、30 天、90 天（新页面为最近 90 小时）之间切换。" },
+    ],
+  },
+  {
     id: "delete-incidents", date: "2026-11-15", edition: "community",
     title: { en: "Delete incidents", zh: "删除事件" },
     summary: { en: "Workspace owners and admins can now permanently remove an incident from its detail page.", zh: "工作区所有者和管理员现在可以在事件详情页永久删除该事件。" },

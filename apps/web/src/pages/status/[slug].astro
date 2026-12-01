@@ -6,10 +6,11 @@ import { translate } from "../../lib/i18n";
 import { siteLogo } from "../../lib/brand";
 
 type Status = {
+  asOf?: string;
   page: { title: string; slug: string; externalUrl?: string | null; hideBranding?: boolean; uptimeOkPct?: number; uptimeWarnPct?: number; customCss?: string | null };
   bucket?: "hour" | "day";
   overall: "operational" | "degraded" | "outage" | "unknown";
-  components: { id: string; name: string; group?: string | null; status: string; uptime90d: number | null; uptime7d?: number | null; uptime30d?: number | null; days: { day: string; uptime: number }[] }[];
+  components: { id: string; name: string; group?: string | null; status: string; uptime90d: number | null; uptime7d?: number | null; uptime30d?: number | null; uptimeToday?: number | null; todaySlotSec?: number; todaySlots?: { slot: number; uptime: number }[]; days: { day: string; uptime: number }[] }[];
   incidents: { id: string; number?: number | null; title: string; status: string; updates: { id: string; body: string; status: string; createdAt: string }[] }[];
 };
 const { slug } = Astro.params;
@@ -31,24 +32,54 @@ if (status === 404 || !data) return new Response("Not found", { status: 404, hea
 const history = hist.data ?? { items: [], next: null };
 // windows that are running or still ahead; finished ones are not news
 const windows = (maint.data?.items ?? []).filter((w) => w.state !== "completed");
-const fmtWin = (iso: string) => new Date(iso).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+const UTC8_MS = 8 * 3600_000;
+const fmtUtc8 = (isoOrMs: string | number) => {
+  const ms = typeof isoOrMs === "number" ? isoOrMs : Date.parse(isoOrMs);
+  return new Date(ms + UTC8_MS).toISOString().slice(0, 16).replace("T", " ") + " UTC+8";
+};
+const fmtUtc8Short = (sec: number) => new Date(sec * 1000 + UTC8_MS).toISOString().slice(5, 16).replace("T", " ");
+const fmtUtc8Clock = (sec: number) => new Date(sec * 1000 + UTC8_MS).toISOString().slice(11, 16);
+const fmtWin = (iso: string) => fmtUtc8(iso);
 const activeIds = new Set(data.incidents.map((i) => i.id));
 history.items = history.items.filter((i) => !activeIds.has(i.id));
-// a visitor may narrow the bars to the last 7 or 30 days; hourly history (a new page) always shows 90 hours
+// default to rolling 24h view (per-monitor interval slots); visitors can switch to 7/30/90 days (or 90h while history is hourly)
 const daily = data.bucket !== "hour";
-const askedRange = Number(Astro.url.searchParams.get("range"));
-const range = daily && (askedRange === 7 || askedRange === 30) ? askedRange : 90;
-const uptimeOf = (c: Status["components"][number]) => (range === 7 ? c.uptime7d ?? null : range === 30 ? c.uptime30d ?? null : c.uptime90d);
-const withRange = (q: string) => (range === 90 ? q : `${q}${q ? "&" : "?"}range=${range}`);
-const rangeHref = (n: number) => `/status/${slug}${[n === 90 ? "" : `range=${n}`, embed ? "embed=1" : ""].filter(Boolean).join("&").replace(/^(?=.)/, "?")}`;
-// always `range` slots (oldest → now); buckets without checks render as grey "no data"
-function slots(days: { day: string; uptime: number }[]) {
+const rawRange = Astro.url.searchParams.get("range");
+const askedRange = Number(rawRange);
+const range: "24h" | 7 | 30 | 90 =
+  rawRange === "90" ? 90 : daily && (askedRange === 7 || askedRange === 30) ? askedRange : "24h";
+const is24h = range === "24h";
+const ranges: readonly ("24h" | 7 | 30 | 90)[] = daily ? ["24h", 7, 30, 90] : ["24h", 90];
+const uptimeOf = (c: Status["components"][number]) =>
+  is24h ? c.uptimeToday ?? null : range === 7 ? c.uptime7d ?? null : range === 30 ? c.uptime30d ?? null : c.uptime90d;
+const withRange = (q: string) => (is24h ? q : `${q}${q ? "&" : "?"}range=${range}`);
+const rangeHref = (r: "24h" | 7 | 30 | 90) =>
+  `/status/${slug}${[r === "24h" ? "" : `range=${r}`, embed ? "embed=1" : ""].filter(Boolean).join("&").replace(/^(?=.)/, "?")}`;
+const asOfMs = data.asOf ? Date.parse(data.asOf) : Date.now();
+const asOfSec = Math.floor(asOfMs / 1000);
+function rolling24hSlotsFor(c: Status["components"][number]) {
+  const slotSec = Math.max(60, Math.min(86400, c.todaySlotSec ?? 60));
+  const count = Math.ceil(86400 / slotSec);
+  const windowEndSec = (Math.floor(asOfSec / slotSec) + 1) * slotSec;
+  const windowStartSec = windowEndSec - 86400;
+  const by = new Map((c.todaySlots ?? []).map((s) => [s.slot, s.uptime]));
+  return Array.from({ length: count }, (_, i) => {
+    const startSec = windowStartSec + i * slotSec;
+    const endSec = startSec + slotSec;
+    return {
+      day: `${fmtUtc8Short(startSec)}–${fmtUtc8Clock(endSec)} UTC+8`,
+      uptime: by.get(i) ?? null,
+    };
+  });
+}
+// always `count` slots (oldest → now); buckets without checks render as grey "no data"
+function slots(days: { day: string; uptime: number }[], count: number) {
   const hourly = data?.bucket === "hour";
   const by = new Map(days.map((d) => [d.day, d.uptime]));
-  return Array.from({ length: range }, (_, i) => {
-    const at = new Date(Date.now() - (range - 1 - i) * (hourly ? 36e5 : 864e5)).toISOString();
-    const day = hourly ? at.slice(0, 13) : at.slice(0, 10);
-    return { day: hourly ? day.replace("T", " ") + ":00" : day, uptime: by.get(day) ?? null };
+  return Array.from({ length: count }, (_, i) => {
+    const ms = Date.now() - (count - 1 - i) * (hourly ? 36e5 : 864e5);
+    const key = hourly ? new Date(ms).toISOString().slice(0, 13) : new Date(ms).toISOString().slice(0, 10);
+    return { day: hourly ? `${fmtUtc8(ms).slice(0, 13)}:00 UTC+8` : key, uptime: by.get(key) ?? null };
   });
 }
 const notice = Astro.url.searchParams.get("subscribed") ? "You’re subscribed. We’ll email you about incidents." : Astro.url.searchParams.get("unsubscribed") ? "You’ve been unsubscribed." : "";
@@ -64,7 +95,7 @@ const groupNames = [...new Set(data.components.map((c) => c.group || "Services")
 const withUp = data.components.map(uptimeOf).filter((u): u is number => u != null);
 const avgUp = withUp.length ? withUp.reduce((a, u) => a + u, 0) / withUp.length : null;
 const opCount = data.components.filter((c) => c.status === "up" || c.status === "operational").length;
-const fmtDay = (d: string) => new Date(d).toLocaleDateString((Astro.locals.lang ?? "en") === "zh-CN" ? "zh-CN" : "en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const fmtDay = (d: string) => new Date(d).toLocaleDateString((Astro.locals.lang ?? "en") === "zh-CN" ? "zh-CN" : "en-US", { month: "short", day: "numeric", timeZone: "Asia/Shanghai" });
 const stageCls = (st: string) => (st === "resolved" ? "ok" : st === "monitoring" ? "mon" : "");
 // the page owner picks where green ends and amber ends (percent); a bad pair falls back to the defaults
 const okAt = (data.page.uptimeOkPct ?? 99.9) / 100;
@@ -107,7 +138,7 @@ Astro.response.headers.set("cache-control", privateResponse || hist.privateRespo
         </div>
         {avgUp != null && (
           <div class="pub-ring" role="img" aria-label={`${avgUp.toFixed(2)}%`}>
-            <b>{avgUp.toFixed(2)}%</b><span>{t(`${range}-day uptime`)}</span>
+            <b>{avgUp.toFixed(2)}%</b><span>{is24h ? t("24-hour uptime") : daily ? t(`${range}-day uptime`) : t("90-hour uptime")}</span>
           </div>
         )}
       </section>
@@ -126,7 +157,7 @@ Astro.response.headers.set("cache-control", privateResponse || hist.privateRespo
             <article class="card pub-inc live">
               <div class="pub-inc-h"><h3>{i.number ? <small class="mono muted">INC-{i.number} </small> : null}{i.title}</h3><span class={`pill ${i.status}`}>{t(i.status)}</span></div>
               <div class="pub-ups">
-                {i.updates.map((u) => <div class={`up ${stageCls(u.status)}`}><div class="up-h"><b>{t(u.status)}</b><span>{new Date(u.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC</span></div><p>{u.body}</p></div>)}
+                {i.updates.map((u) => <div class={`up ${stageCls(u.status)}`}><div class="up-h"><b>{t(u.status)}</b><span>{fmtUtc8(u.createdAt)}</span></div><p>{u.body}</p></div>)}
               </div>
             </article>
           ))}
@@ -146,11 +177,9 @@ Astro.response.headers.set("cache-control", privateResponse || hist.privateRespo
           )}
 
           <div class="pub-st"><h2>{t("Components")}</h2>
-            {daily && (
-              <nav class="pub-range" aria-label={t("Uptime range")}>
-                {[7, 30, 90].map((n) => <a href={rangeHref(n)} aria-current={n === range ? "true" : undefined}>{t(`Last ${n} days`)}</a>)}
-              </nav>
-            )}
+            <nav class="pub-range" aria-label={t("Uptime range")}>
+              {ranges.map((r) => <a href={rangeHref(r)} aria-current={r === range ? "true" : undefined}>{r === "24h" ? t("Last 24 hours") : r === 90 && !daily ? t("Last 90 hours") : t(`Last ${r} days`)}</a>)}
+            </nav>
             <div class="pub-legend"><span><i></i>{t("Operational")}</span><span><i class="w"></i>{t("Degraded")}</span><span><i class="d"></i>{t("Outage")}</span></div>
           </div>
           <div class="card pub-comps">
@@ -163,21 +192,26 @@ Astro.response.headers.set("cache-control", privateResponse || hist.privateRespo
                       <span class="pub-row-n"><i class={`sd ${c.status === "up" || c.status === "operational" ? "" : c.status === "degraded" ? "w" : c.status === "unknown" ? "unknown" : "d"}`}></i>{c.name}</span>
                       <span class="pub-row-v"><span class={`pub-s ${c.status === "up" || c.status === "operational" ? "" : c.status === "degraded" ? "w" : c.status === "unknown" ? "unknown" : "d"}`}>{t(c.status)}</span><b>{uptimeOf(c)?.toFixed(2) ?? "—"}%</b></span>
                     </div>
-                    <div class="bars">
-                      {slots(c.days).map((d) => {
-                        const label = d.uptime == null ? `${d.day} · ${t("No data")}` : `${d.day} · ${(d.uptime * 100).toFixed(2)}%`;
-                        // a day can be opened to list what happened on it; hours are too fine for that
-                        return daily
-                          ? <i class={d.uptime == null ? "n" : dayClass(d.uptime)} title={label} aria-label={label} role="button" tabindex="0" data-day={d.day} />
-                          : <i class={d.uptime == null ? "n" : dayClass(d.uptime)} title={label} />;
-                      })}
-                    </div>
+                    {(() => {
+                      const list = is24h ? rolling24hSlotsFor(c) : slots(c.days, range);
+                      return (
+                        <div class={is24h && list.length > 96 ? "bars tight" : "bars"}>
+                          {list.map((d) => {
+                            const label = d.uptime == null ? `${d.day} · ${t("No data")}` : `${d.day} · ${(d.uptime * 100).toFixed(2)}%`;
+                            // a day can be opened to list what happened on it; hours and 24h slots are too fine for that
+                            return !is24h && daily
+                              ? <i class={d.uptime == null ? "n" : dayClass(d.uptime)} title={label} aria-label={label} role="button" tabindex="0" data-day={d.day} />
+                              : <i class={d.uptime == null ? "n" : dayClass(d.uptime)} title={label} />;
+                          })}
+                        </div>
+                      );
+                    })()}
                   </div>
                 ))}
               </>
             ))}
             {data.components.length === 0 && <p class="muted" style="padding:22px">{t("Nothing to show yet.")}</p>}
-            <div class="pub-axis"><span>{data?.bucket === "hour" ? t("90 hours ago") : t(`${range} days ago`)}</span><span>{t("Today")}</span></div>
+            <div class="pub-axis"><span>{is24h ? fmtUtc8(asOfMs - 86400_000) : daily ? t(`${range} days ago`) : t("90 hours ago")}</span><span>{is24h ? fmtUtc8(asOfMs) : t("Today")}</span></div>
           </div>
           <section class="card pub-day" id="pub-day" hidden aria-live="polite">
             <div class="pub-inc-h"><h3 id="pub-day-h"></h3><button type="button" class="icon-btn" id="pub-day-x" aria-label={t("Close")} title={t("Close")}>×</button></div>
@@ -190,11 +224,11 @@ Astro.response.headers.set("cache-control", privateResponse || hist.privateRespo
             {history.items.length === 0 && <p class="muted" style="padding:6px 0">{t("No incidents reported.")}</p>}
             {history.items.map((i) => (
               <article class="pub-pi">
-                <div class="pub-pi-d"><b>{fmtDay(i.startedAt)}</b><span>{new Date(i.startedAt).getUTCFullYear()}</span></div>
+                <div class="pub-pi-d"><b>{fmtDay(i.startedAt)}</b><span>{new Date(Date.parse(i.startedAt) + UTC8_MS).getUTCFullYear()}</span></div>
                 <div class="pub-pi-c">
                   <div class="pub-inc-h"><h3>{i.number ? <small class="mono muted">INC-{i.number} </small> : null}{i.title}</h3>{!i.resolvedAt && <span class="pill down">{t("ongoing")}</span>}</div>
                   <div class="pub-ups">
-                    {i.updates.map((u) => <div class={`up ${stageCls(u.status)}`}><div class="up-h"><b>{t(u.status)}</b><span>{new Date(u.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC</span></div><p>{u.body}</p></div>)}
+                    {i.updates.map((u) => <div class={`up ${stageCls(u.status)}`}><div class="up-h"><b>{t(u.status)}</b><span>{fmtUtc8(u.createdAt)}</span></div><p>{u.body}</p></div>)}
                   </div>
                   {i.rootCause && <p class="pub-rc" style="margin-top:10px"><b>{t("Root cause")}:</b> {i.rootCause}</p>}
                   {i.postmortem && <details class="pub-pm" style="margin-top:8px"><summary>{t("Postmortem")}</summary><p style="white-space:pre-wrap">{i.postmortem}</p></details>}
@@ -261,7 +295,8 @@ Astro.response.headers.set("cache-control", privateResponse || hist.privateRespo
           list.replaceChildren(...mine.map((i) => {
             const box = el("div", `up ${i.resolvedAt ? "ok" : ""}`);
             const head = el("div", "up-h");
-            head.append(el("b", null, `${i.number ? `INC-${i.number} ` : ""}${i.title}`), el("span", null, `${i.startedAt.slice(0, 16).replace("T", " ")} UTC${i.resolvedAt ? ` – ${i.resolvedAt.slice(0, 16).replace("T", " ")} UTC` : ""}`));
+            const fmt8 = (iso) => new Date(Date.parse(iso) + 8 * 3600000).toISOString().slice(0, 16).replace("T", " ") + " UTC+8";
+            head.append(el("b", null, `${i.number ? `INC-${i.number} ` : ""}${i.title}`), el("span", null, `${fmt8(i.startedAt)}${i.resolvedAt ? ` – ${fmt8(i.resolvedAt)}` : ""}`));
             box.append(head);
             const last = i.updates[0];
             if (last) box.append(el("p", null, `${words[last.status] ?? last.status}: ${last.body}`));

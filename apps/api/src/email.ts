@@ -4,9 +4,10 @@ import { tr, type Lang } from "./mail-i18n";
 type EmailBinding = NonNullable<Bindings["EMAIL"]>;
 
 let cfg: { binding?: EmailBinding; from?: string; appUrl: string } = { appUrl: "" };
+let smtpFrom: string | undefined;
 
 /** Whether outgoing mail is wired up here; without it messages only reach the server log. */
-export const emailEnabled = () => !!cfg.from && !!(transport || cfg.binding);
+export const emailEnabled = () => !!(smtpFrom || cfg.from) && !!(transport || cfg.binding);
 
 /** Public origin of the web app, for links in emails. */
 export const appUrl = () => cfg.appUrl;
@@ -15,6 +16,22 @@ type Transport = (msg: { from: string; fromName: string; to: string; subject: st
 let transport: Transport | undefined;
 /** Node deployments (Docker) plug an SMTP sender in here; Workers use the EMAIL binding. */
 export const setMailTransport = (t: Transport | undefined) => { transport = t; };
+
+export type SmtpSettings = {
+  host: string | null;
+  port: number | null;
+  secure: boolean;
+  user: string | null;
+  pass: string | null;
+  from: string | null;
+};
+type SmtpApplier = (s: SmtpSettings) => Promise<{ verified?: boolean; error?: string }>;
+let smtpApplier: SmtpApplier | undefined;
+export const setSmtpApplier = (fn: SmtpApplier | undefined) => { smtpApplier = fn; };
+export const applySmtpSettings = async (s: SmtpSettings) => {
+  smtpFrom = s.from || undefined;
+  return smtpApplier ? smtpApplier(s) : {};
+};
 
 /** Env values are constant per deployment, so a module-level config is safe in a Worker isolate. */
 export function configureEmail(env: Bindings) {
@@ -26,16 +43,17 @@ export function configureEmail(env: Bindings) {
  * EMAIL_FROM (local dev) the message is logged instead.
  */
 export async function sendEmail(msg: { to: string; subject: string; html: string; text: string; fromName?: string; headers?: Record<string, string> }) {
-  if (transport && cfg.from) {
-    await transport({ from: cfg.from, fromName: msg.fromName ?? "OpenUptime", to: msg.to, subject: msg.subject, html: msg.html, text: msg.text, headers: msg.headers });
+  const from = smtpFrom || cfg.from;
+  if (transport && from) {
+    await transport({ from, fromName: msg.fromName ?? "OpenUptime", to: msg.to, subject: msg.subject, html: msg.html, text: msg.text, headers: msg.headers });
     return;
   }
-  if (!cfg.binding || !cfg.from) {
+  if (!cfg.binding || !from) {
     console.log(`[email → ${msg.to}] ${msg.subject}\n${msg.text}`);
     return;
   }
   // the display name is what inboxes show instead of the bare "alerts" local part
-  const base = { from: { email: cfg.from, name: msg.fromName ?? "OpenUptime" }, to: msg.to, subject: msg.subject, html: msg.html, text: msg.text };
+  const base = { from: { email: from, name: msg.fromName ?? "OpenUptime" }, to: msg.to, subject: msg.subject, html: msg.html, text: msg.text };
   if (!msg.headers) {
     await cfg.binding.send(base);
     return;

@@ -971,7 +971,22 @@ describe.skipIf(!url)("manual incidents stay inside their project", () => {
       { monitorId: m.id, bucket: ago(60), total: 100, ok: 0 },
     ] as never);
     const [c] = (await repo.statusBoard(pg)).components;
-    expect(c).toMatchObject({ uptime7d: 100, uptime30d: 75, uptime90d: 50 });
+    expect(c).toMatchObject({ uptime7d: 100, uptime30d: 75, uptime90d: 50, todaySlotSec: 60 });
+
+    const [m15] = await insertInto(db, schema.monitor).values({ organizationId: orgId, projectId: pr.id, name: "every15m", type: "tcp", target: "127.0.0.1:1", intervalSec: 900 }).returning();
+    await insertInto(db, schema.statusPageComponent).values({ statusPageId: pg.id, monitorId: m15.id, position: 1 });
+    const now = Date.now();
+    await insertInto(db, schema.checkResult).values([
+      { monitorId: m15.id, ok: true, checkedAt: new Date(now - 2 * 60_000) },
+      { monitorId: m15.id, ok: false, checkedAt: new Date(now - 20 * 60_000) },
+      { monitorId: m15.id, ok: true, checkedAt: new Date(now - 21 * 60_000) },
+    ] as never);
+    const c15 = (await repo.statusBoard(pg)).components.find((x) => x.id === m15.id);
+    expect(c15).toMatchObject({
+      todaySlotSec: 900,
+      uptimeToday: 66.67,
+    });
+    expect(c15!.todaySlots.length).toBeGreaterThanOrEqual(1);
 
     await insertInto(db, schema.incident).values([
       { organizationId: orgId, monitorId: m.id, title: "that-day", startedAt: ago(20.5), resolvedAt: ago(20.4) },
